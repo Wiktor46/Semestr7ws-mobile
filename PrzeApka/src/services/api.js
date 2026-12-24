@@ -8,22 +8,29 @@ const DEFAULT_BASE_URL =
 export const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL || DEFAULT_BASE_URL;
 
-export async function loginRequest(callsign, password) {
+async function request(endpoint, options = {}, token = null) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    ...(options.headers || {}),
+  };
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}/auth/login`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        callsign: callsign.trim().toUpperCase(),
-        password,
-      }),
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      ...options,
+      headers,
     });
   } catch {
     throw new Error('Brak połączenia z serwerem API.');
+  }
+
+  if (response.status === 204) {
+    return null;
   }
 
   let data = null;
@@ -34,8 +41,76 @@ export async function loginRequest(callsign, password) {
   }
 
   if (!response.ok) {
-    throw new Error(data?.message || `Błąd logowania (${response.status})`);
+    throw new Error(data?.message || `Błąd serwera (${response.status})`);
   }
 
   return data;
+}
+
+export function loginRequest(callsign, password) {
+  return request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      callsign: callsign.trim().toUpperCase(),
+      password,
+    }),
+  });
+}
+
+export function registerRequest({ callsign, firstName, lastName, qth, password }) {
+  return request('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      callsign: callsign.trim().toUpperCase(),
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      qth: qth.trim(),
+      password,
+    }),
+  });
+}
+
+export function getMeRequest(token) {
+  return request('/auth/me', {}, token);
+}
+
+export function getRepeaters(filters = {}) {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      params.append(key, String(value));
+    }
+  });
+  const qs = params.toString();
+  return request(`/repeaters${qs ? `?${qs}` : ''}`);
+}
+
+export function getRepeater(id) {
+  return request(`/repeaters/${id}`);
+}
+
+export function getRepeaterQsos(id) {
+  return request(`/repeaters/${id}/qsos`);
+}
+
+export function addQso(repeaterId, payload, token) {
+  return request(
+    `/repeaters/${repeaterId}/qsos`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
+}
+
+export function proposeRepeater(payload, token) {
+  return request(
+    '/proposals',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    token
+  );
 }
