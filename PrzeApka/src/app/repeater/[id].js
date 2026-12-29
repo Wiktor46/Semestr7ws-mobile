@@ -13,7 +13,16 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/auth';
-import { addQso, getRepeater, getRepeaterQsos } from '../../services/api';
+import {
+  addQso,
+  getRepeater,
+  getRepeaterQsos,
+  getRepeaterRating,
+  rateRepeater,
+} from '../../services/api';
+
+const READABILITY_VALUES = [1, 2, 3, 4, 5];
+const SIGNAL_VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 function DetailRow({ label, value }) {
   return (
@@ -25,7 +34,7 @@ function DetailRow({ label, value }) {
 }
 
 function formatDate(isoString) {
-  if (!isoString) return 'niezdefiniowane';
+  if (!isoString) return 'b.d.';
   try {
     return new Date(isoString).toLocaleDateString('pl-PL');
   } catch {
@@ -71,27 +80,42 @@ export default function RepeaterDetailsScreen() {
 
   const [repeater, setRepeater] = useState(null);
   const [qsos, setQsos] = useState([]);
+  const [rating, setRating] = useState({
+    positiveCount: 0,
+    negativeCount: 0,
+    userVote: null,
+  });
+  const [ratingLoading, setRatingLoading] = useState(false);
+  const [ratingError, setRatingError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [showQsoForm, setShowQsoForm] = useState(false);
   const [contactCallsign, setContactCallsign] = useState('');
-  const [rstReport, setRstReport] = useState('');
+  const [qsoQth, setQsoQth] = useState(user?.qth || '');
+  const [readability, setReadability] = useState(5);
+  const [signalStrength, setSignalStrength] = useState(9);
   const [notes, setNotes] = useState('');
   const [qsoSubmitting, setQsoSubmitting] = useState(false);
   const [qsoError, setQsoError] = useState('');
 
   const fetchRepeaterData = useCallback(async () => {
     if (!id) return null;
-    const [repData, qsoData] = await Promise.all([
+    const [repData, qsoData, ratingData] = await Promise.all([
       getRepeater(id),
       getRepeaterQsos(id),
+      getRepeaterRating(id, token),
     ]);
     return {
       repeater: repData,
       qsos: Array.isArray(qsoData) ? qsoData : [],
+      rating: ratingData || {
+        positiveCount: 0,
+        negativeCount: 0,
+        userVote: null,
+      },
     };
-  }, [id]);
+  }, [id, token]);
 
   const loadData = useCallback(async () => {
     if (!id) return;
@@ -102,6 +126,7 @@ export default function RepeaterDetailsScreen() {
       if (result) {
         setRepeater(result.repeater);
         setQsos(result.qsos);
+        setRating(result.rating);
       }
     } catch (err) {
       setError(err.message || 'Nie udało się pobrać szczegółów przemiennika.');
@@ -117,6 +142,7 @@ export default function RepeaterDetailsScreen() {
         if (!active || !result) return;
         setRepeater(result.repeater);
         setQsos(result.qsos);
+        setRating(result.rating);
         setError('');
       })
       .catch((err) => {
@@ -131,9 +157,30 @@ export default function RepeaterDetailsScreen() {
     };
   }, [fetchRepeaterData]);
 
+  async function handleRate(isPositive) {
+    if (!token) {
+      router.push('/login');
+      return;
+    }
+    setRatingError('');
+    setRatingLoading(true);
+    try {
+      const updated = await rateRepeater(id, isPositive, token);
+      if (updated) setRating(updated);
+    } catch (err) {
+      setRatingError(err.message || 'Nie udało się zapisać oceny.');
+    } finally {
+      setRatingLoading(false);
+    }
+  }
+
   async function handleAddQso() {
     if (!token) {
       router.push('/login');
+      return;
+    }
+    if (!qsoQth.trim()) {
+      setQsoError('Podaj swoje QTH.');
       return;
     }
     setQsoError('');
@@ -143,7 +190,10 @@ export default function RepeaterDetailsScreen() {
         id,
         {
           contactCallsign: contactCallsign.trim() || null,
-          rstSent: rstReport.trim() || null,
+          qth: qsoQth.trim(),
+          readability,
+          signalStrength,
+          rstSent: `${readability}${signalStrength}`,
           rstReceived: null,
           mode: repeater?.mode || null,
           notes: notes.trim() || null,
@@ -151,7 +201,9 @@ export default function RepeaterDetailsScreen() {
         token
       );
       setContactCallsign('');
-      setRstReport('');
+      setQsoQth(user?.qth || '');
+      setReadability(5);
+      setSignalStrength(9);
       setNotes('');
       setShowQsoForm(false);
       await loadData();
@@ -224,6 +276,57 @@ export default function RepeaterDetailsScreen() {
             </View>
           </View>
 
+          {/* Rating Card */}
+          <View style={styles.card}>
+            <View style={styles.qsoHeader}>
+              <Text style={styles.sectionTitle}>Ocena przemiennika</Text>
+              {!user ? (
+                <Text style={styles.ratingHint}>Zaloguj się, aby ocenić</Text>
+              ) : null}
+            </View>
+            {ratingError ? (
+              <Text style={styles.formError}>{ratingError}</Text>
+            ) : null}
+            <View style={styles.ratingRow}>
+              <Pressable
+                style={[
+                  styles.ratingBtn,
+                  rating.userVote === true && styles.ratingBtnPosActive,
+                  ratingLoading && styles.submitDisabled,
+                ]}
+                onPress={() => handleRate(true)}
+                disabled={ratingLoading}
+              >
+                <Text
+                  style={[
+                    styles.ratingBtnText,
+                    rating.userVote === true && styles.ratingBtnPosTextActive,
+                  ]}
+                >
+                  👍 Pozytywna ({rating.positiveCount})
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.ratingBtn,
+                  rating.userVote === false && styles.ratingBtnNegActive,
+                  ratingLoading && styles.submitDisabled,
+                ]}
+                onPress={() => handleRate(false)}
+                disabled={ratingLoading}
+              >
+                <Text
+                  style={[
+                    styles.ratingBtnText,
+                    rating.userVote === false && styles.ratingBtnNegTextActive,
+                  ]}
+                >
+                  👎 Negatywna ({rating.negativeCount})
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+
           {/* Radio Parameters */}
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Parametry radiowe</Text>
@@ -261,7 +364,7 @@ export default function RepeaterDetailsScreen() {
                 repeater.altitudeMasl !== null &&
                 repeater.altitudeMasl !== undefined
                   ? `${repeater.altitudeMasl} m`
-                  : 'niezdefiniowane'
+                  : 'b.d.'
               }
             />
             <DetailRow
@@ -270,7 +373,7 @@ export default function RepeaterDetailsScreen() {
                 repeater.heightAgl !== null &&
                 repeater.heightAgl !== undefined
                   ? `${repeater.heightAgl} m`
-                  : 'niezdefiniowane'
+                  : 'b.d.'
               }
             />
             <DetailRow
@@ -288,7 +391,12 @@ export default function RepeaterDetailsScreen() {
               {user ? (
                 <Pressable
                   style={styles.smallBtn}
-                  onPress={() => setShowQsoForm((prev) => !prev)}
+                  onPress={() => {
+                    if (!showQsoForm && !qsoQth && user?.qth) {
+                      setQsoQth(user.qth);
+                    }
+                    setShowQsoForm((prev) => !prev);
+                  }}
                 >
                   <Text style={styles.smallBtnText}>
                     {showQsoForm ? 'Anuluj' : '+ Dodaj QSO'}
@@ -312,6 +420,72 @@ export default function RepeaterDetailsScreen() {
                   <Text style={styles.formError}>{qsoError}</Text>
                 ) : null}
 
+                <Text style={styles.operatorHint}>
+                  Operator: {user?.callsign}
+                </Text>
+
+                <TextInput
+                  style={styles.input}
+                  value={qsoQth}
+                  onChangeText={setQsoQth}
+                  placeholder="Twoje QTH * (np. Warszawa / KO02)"
+                  placeholderTextColor="#94a3b8"
+                />
+
+                <View style={styles.scaleGroup}>
+                  <Text style={styles.scaleLabel}>
+                    Czytelność (1–5): {readability}
+                  </Text>
+                  <View style={styles.scaleRow}>
+                    {READABILITY_VALUES.map((v) => (
+                      <Pressable
+                        key={v}
+                        style={[
+                          styles.scaleChip,
+                          readability === v && styles.scaleChipActive,
+                        ]}
+                        onPress={() => setReadability(v)}
+                      >
+                        <Text
+                          style={[
+                            styles.scaleChipText,
+                            readability === v && styles.scaleChipTextActive,
+                          ]}
+                        >
+                          {v}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={styles.scaleGroup}>
+                  <Text style={styles.scaleLabel}>
+                    Siła sygnału (1–9): {signalStrength}
+                  </Text>
+                  <View style={styles.scaleRow}>
+                    {SIGNAL_VALUES.map((v) => (
+                      <Pressable
+                        key={v}
+                        style={[
+                          styles.scaleChip,
+                          signalStrength === v && styles.scaleChipActive,
+                        ]}
+                        onPress={() => setSignalStrength(v)}
+                      >
+                        <Text
+                          style={[
+                            styles.scaleChipText,
+                            signalStrength === v && styles.scaleChipTextActive,
+                          ]}
+                        >
+                          {v}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
                 <TextInput
                   style={styles.input}
                   value={contactCallsign}
@@ -319,14 +493,6 @@ export default function RepeaterDetailsScreen() {
                   placeholder="Znak korespondenta (opcjonalnie, np. SQ5XYZ)"
                   placeholderTextColor="#94a3b8"
                   autoCapitalize="characters"
-                />
-
-                <TextInput
-                  style={styles.input}
-                  value={rstReport}
-                  onChangeText={setRstReport}
-                  placeholder="Raport QST, np. 59"
-                  placeholderTextColor="#94a3b8"
                 />
 
                 <TextInput
@@ -370,8 +536,11 @@ export default function RepeaterDetailsScreen() {
                     </Text>
                   </View>
                   <Text style={styles.qsoMeta}>
-                    {q.mode || repeater.mode} · Raport:{' '}
-                    {q.rstSent || q.rstReceived || '-'}
+                    {q.mode || repeater.mode}
+                    {q.qth ? ` · QTH: ${q.qth}` : ''}
+                    {q.readability && q.signalStrength
+                      ? ` · Czytelność: ${q.readability}/5 · Sygnał: ${q.signalStrength}/9`
+                      : ` · Raport: ${q.rstSent || q.rstReceived || '-'}`}
                   </Text>
                   {q.notes ? (
                     <Text style={styles.qsoNotes}>{q.notes}</Text>
@@ -537,6 +706,83 @@ const styles = StyleSheet.create({
   notesInput: {
     minHeight: 64,
     textAlignVertical: 'top',
+  },
+  operatorHint: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  scaleGroup: {
+    gap: 6,
+  },
+  scaleLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  scaleRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  scaleChip: {
+    minWidth: 32,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+  },
+  scaleChipActive: {
+    backgroundColor: '#0f172a',
+    borderColor: '#0f172a',
+  },
+  scaleChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  scaleChipTextActive: {
+    color: '#ffffff',
+  },
+  ratingHint: {
+    fontSize: 12,
+    color: '#64748b',
+  },
+  ratingRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  ratingBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#f8fafc',
+    alignItems: 'center',
+  },
+  ratingBtnPosActive: {
+    backgroundColor: '#dcfce7',
+    borderColor: '#16a34a',
+  },
+  ratingBtnNegActive: {
+    backgroundColor: '#fee2e2',
+    borderColor: '#dc2626',
+  },
+  ratingBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  ratingBtnPosTextActive: {
+    color: '#166534',
+  },
+  ratingBtnNegTextActive: {
+    color: '#991b1b',
   },
   submitBtn: {
     backgroundColor: '#16a34a',

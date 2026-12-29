@@ -93,6 +93,21 @@ export function getRepeaterQsos(id) {
   return request(`/repeaters/${id}/qsos`);
 }
 
+export function getRepeaterRating(id, token = null) {
+  return request(`/repeaters/${id}/rating`, {}, token);
+}
+
+export function rateRepeater(id, isPositive, token) {
+  return request(
+    `/repeaters/${id}/rating`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ isPositive }),
+    },
+    token
+  );
+}
+
 export function addQso(repeaterId, payload, token) {
   return request(
     `/repeaters/${repeaterId}/qsos`,
@@ -110,6 +125,21 @@ export function proposeRepeater(payload, token) {
     {
       method: 'POST',
       body: JSON.stringify(payload),
+    },
+    token
+  );
+}
+
+export function sendFeedback({ subject, message, contactEmail }, token) {
+  return request(
+    '/feedback',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        subject: subject.trim(),
+        message: message.trim(),
+        contactEmail: contactEmail?.trim() || null,
+      }),
     },
     token
   );

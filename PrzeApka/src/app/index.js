@@ -115,6 +115,12 @@ export default function IndexScreen() {
               >
                 <Text style={styles.loginBtnText}>+ Zgłoś</Text>
               </Pressable>
+              <Pressable
+                style={styles.authBadge}
+                onPress={() => router.push('/feedback')}
+              >
+                <Text style={styles.authBadgeText}>Feedback</Text>
+              </Pressable>
               <Pressable style={styles.authBadge} onPress={logout}>
                 <Text style={styles.authBadgeText}>{user.callsign} · Wyloguj</Text>
               </Pressable>

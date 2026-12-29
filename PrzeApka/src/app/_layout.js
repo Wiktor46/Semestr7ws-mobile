@@ -40,6 +40,13 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen
+            name="feedback"
+            options={{
+              title: 'Feedback',
+              headerBackTitle: 'Mapa',
+            }}
+          />
+          <Stack.Screen
             name="repeater/[id]"
             options={{
               title: 'Szczegóły przemiennika',
