@@ -1,9 +1,16 @@
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+
+const expoHost = Constants.expoConfig?.hostUri?.split(':')[0];
 
 const DEFAULT_BASE_URL =
-  Platform.OS === 'android'
-    ? 'http://10.0.2.2:5011/api'
-    : 'http://localhost:5011/api';
+  Platform.OS === 'web'
+    ? 'http://localhost:5011/api'
+    : expoHost
+      ? `http://${expoHost}:5011/api`
+      : Platform.OS === 'android'
+        ? 'http://10.0.2.2:5011/api'
+        : 'http://localhost:5011/api';
 
 export const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL || DEFAULT_BASE_URL;

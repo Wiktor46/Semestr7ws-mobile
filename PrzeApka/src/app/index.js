@@ -15,12 +15,26 @@ import RepeaterMap from '../components/RepeaterMap';
 import { useAuth } from '../context/auth';
 import { getRepeaters } from '../services/api';
 
-const BANDS = ['', '2m', '70cm'];
+const BANDS = ['', '10m', '6m', '2m', '70cm', '23cm'];
 const MODES = ['', 'FM', 'DMR', 'DSTAR', 'C4FM'];
 const STATUSES = ['', 'aktywny', 'testowany', 'nieaktywny'];
 const REGIONS = ['', 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 function FilterRow({ label, options, value, onChange, formatOption }) {
+  const selected = Array.isArray(value) ? value : [];
+
+  function handlePress(opt) {
+    if (opt === '') {
+      onChange([]);
+      return;
+    }
+    if (selected.includes(opt)) {
+      onChange(selected.filter((item) => item !== opt));
+    } else {
+      onChange([...selected, opt]);
+    }
+  }
+
   return (
     <ScrollView
       horizontal
@@ -29,12 +43,13 @@ function FilterRow({ label, options, value, onChange, formatOption }) {
     >
       <Text style={styles.filterLabel}>{label}:</Text>
       {options.map((opt) => {
-        const active = value === opt;
+        const active =
+          opt === '' ? selected.length === 0 : selected.includes(opt);
         return (
           <Pressable
             key={String(opt)}
             style={[styles.chip, active && styles.chipActive]}
-            onPress={() => onChange(opt)}
+            onPress={() => handlePress(opt)}
           >
             <Text style={[styles.chipText, active && styles.chipTextActive]}>
               {opt === ''
@@ -60,10 +75,10 @@ export default function IndexScreen() {
   const [showFilters, setShowFilters] = useState(false);
 
   const [search, setSearch] = useState('');
-  const [band, setBand] = useState('');
-  const [mode, setMode] = useState('');
-  const [status, setStatus] = useState('');
-  const [region, setRegion] = useState('');
+  const [band, setBand] = useState([]);
+  const [mode, setMode] = useState([]);
+  const [status, setStatus] = useState([]);
+  const [region, setRegion] = useState([]);
 
   const loadRepeaters = useCallback(async () => {
     setLoading(true);
@@ -71,10 +86,10 @@ export default function IndexScreen() {
     try {
       const data = await getRepeaters({
         search: search.trim(),
-        band,
-        mode,
-        status,
-        region,
+        band: band.join(','),
+        mode: mode.join(','),
+        status: status.join(','),
+        region: region.join(','),
       });
       setRepeaters(Array.isArray(data) ? data : []);
     } catch (err) {
